@@ -670,9 +670,7 @@ function parse(tokens, startAt=0, until=[], maybePrefix=false) {
                 'right-brace', 'right-square', '<end-of-program>'].concat(until))
             i = r.i - 1
             let rhs = r.node
-            rhs = shuntingYard([new IdentityNode(), {type: 'op', op: t.op},
-                rhs])
-            ret = [new UpdateAssignment(lhs, rhs)]
+            ret = [new ArithmeticUpdateAssignment(lhs, t.op, rhs)]
         // reduce .[] as $item (0, . + $item)
         } else if (t.type == 'reduce') {
             let r = parse(tokens, i + 1, ['as'])
@@ -1132,6 +1130,7 @@ function nameType(o) {
 //   NotEqualsOperator, a != b
 //   AlternativeOperator, a // b
 //   UpdateAssignment, .x.y |= .z
+//   ArithmeticUpdateAssignment, .x.y += .z
 //   FunctionCall, fname(arg1; arg2)
 //   FormatNode, @format, @format "a\(...)"
 //   ErrorSuppression, foo?
@@ -2038,6 +2037,26 @@ class UpdateAssignment extends ParseNode {
     }
     toString() {
         return this.l + ' |= ' + this.r
+    }
+}
+// a op= b: b runs on the original input, not on the value at each
+// path, and a is updated once for each output of b, like jq does.
+class ArithmeticUpdateAssignment extends ParseNode {
+    constructor(l, op, r) {
+        super()
+        this.l = l
+        this.op = op
+        this.r = r
+    }
+    * apply(input, conf) {
+        for (let v of this.r.apply(input, conf)) {
+            let rhs = shuntingYard([new IdentityNode(), {type: 'op', op: this.op},
+                new ValueNode(v)])
+            yield* new UpdateAssignment(this.l, rhs).apply(input, conf)
+        }
+    }
+    toString() {
+        return this.l + ' ' + this.op + '= ' + this.r
     }
 }
 class PlainAssignment extends ParseNode {
