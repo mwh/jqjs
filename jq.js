@@ -1917,6 +1917,13 @@ class AlternativeOperator extends ParseNode {
         return this.l + ' // ' + this.r
     }
 }
+// The empty value that a path creates where a key is missing or null:
+// an array for a number or slice key, otherwise an object.
+function emptyContainerFor(key) {
+    if (typeof key == 'number' || (typeof key == 'object' && key && 'start' in key && 'end' in key))
+        return []
+    return {}
+}
 class UpdateAssignment extends ParseNode {
     constructor(l, r) {
         super()
@@ -1960,7 +1967,7 @@ class UpdateAssignment extends ParseNode {
     // or delete the key if del is true.
     update(obj, p, v, del=false) {
         if (obj === null && !del)
-            obj = {}
+            obj = emptyContainerFor(p[0])
         else if (obj === null)
             return obj;
         let o = obj
@@ -1972,10 +1979,13 @@ class UpdateAssignment extends ParseNode {
                     return obj
                 return obj
             }
-            if (!(i in o)) {
+            if (!(i in o) || o[i] === null) {
                 if (del)
                     return obj
-                o[i] = {}
+                if (nameType(o) == 'array' && typeof i == 'number')
+                    while (o.length < i)
+                        o.push(null)
+                o[i] = emptyContainerFor(j + 1 < p.length ? p[j + 1] : last)
             }
             o = o[i]
         }
@@ -1991,6 +2001,9 @@ class UpdateAssignment extends ParseNode {
                     throw 'Out of bounds negative array index'
             } else {
                 last = Math.floor(last)
+                if (!del)
+                    while (o.length < last)
+                        o.push(null)
             }
         }
         if (typeof last == 'object' && last && 'start' in last && 'end' in last) {
@@ -2086,12 +2099,12 @@ class PlainAssignment extends ParseNode {
             let target = (typeof next == 'undefined') ? last : next
             if (nameType(o) == 'array' && typeof i == 'number' && i > 100000000)
                 throw 'Array index too large'
-            if (!(i in o)) {
+            if (!(i in o) || o[i] === null) {
                 if (nameType(o) == 'array' && typeof i == 'number' && i >= o.length) {
                     while (o.length < i)
                         o.push(null)
                 }
-                o[i] = (typeof target == 'number') ? [] : {}
+                o[i] = emptyContainerFor(target)
                 o = o[i]
             } else
                 o = o[i]
@@ -2930,8 +2943,8 @@ const functions = {
                     while (current.length < idx)
                         current.push(null)
                 }
-                if (!current.hasOwnProperty(idx))
-                    current[idx] = nameType(path[i + 1]) == 'number' ? [] : {};
+                if (!current.hasOwnProperty(idx) || current[idx] === null)
+                    current[idx] = emptyContainerFor(path[i + 1]);
                 current = current[idx];
             }
             for (let val of args[1].apply(input, conf)) {
